@@ -3,6 +3,7 @@ import express, { Request, Response } from 'express';
 import healthRoutes from './routes/health.routes';
 import { errorHandler } from './middleware/error.middleware';
 import devRoutes from './routes/dev.routes';
+import { connectDB } from './config/db';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -23,7 +24,18 @@ app.get('/', (req: Request, res: Response) => {
 // Centralized Error Handling Middleware (must be registered last)
 app.use(errorHandler);
 
-// Start the server
-app.listen(PORT, () => {
-  console.log(`Server is running on http://localhost:${PORT}`);
-});
+// Connect to MongoDB before starting the server
+const startServer = async (): Promise<void> => {
+  try {
+    await connectDB();
+
+    app.listen(PORT, () => {
+      console.log(`Server is running on http://localhost:${PORT}`);
+    });
+  } catch (error) {
+    console.error('Failed to start server:', error);
+    process.exit(1);
+  }
+};
+
+startServer();
