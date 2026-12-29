@@ -3,6 +3,7 @@ import express, { Request, Response } from 'express';
 import healthRoutes from './routes/health.routes';
 import { errorHandler } from './middleware/error.middleware';
 import devRoutes from './routes/dev.routes';
+import projectRoutes from './routes/project.routes';
 import { connectDB } from './config/db';
 
 const app = express();
@@ -16,6 +17,7 @@ app.use('/api/health', healthRoutes);
 
 console.log('Registering dev routes...');
 app.use('/api/dev', devRoutes);
+app.use('/api/projects', projectRoutes);
 // Root route
 app.get('/', (req: Request, res: Response) => {
   res.send('Welcome to the DevPulse API!');
