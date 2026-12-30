@@ -14,6 +14,20 @@ const createHttpError = (statusCode: number, message: string): HttpError => {
   return error;
 };
 
+const getAuthenticatedUserId = (
+  req: Request,
+  next: NextFunction
+): mongoose.Types.ObjectId | null => {
+  const userId = req.userId;
+
+  if (!userId || !mongoose.isValidObjectId(userId)) {
+    next(createHttpError(401, 'Authentication required'));
+    return null;
+  }
+
+  return new mongoose.Types.ObjectId(userId);
+};
+
 // POST /api/projects
 export const createProject = async (
   req: Request,
@@ -21,6 +35,11 @@ export const createProject = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    const ownerId = getAuthenticatedUserId(req, next);
+    if (!ownerId) {
+      return;
+    }
+
     const { name, description, status } = req.body ?? {};
 
     if (typeof name !== 'string' || name.trim().length === 0) {
@@ -47,6 +66,7 @@ export const createProject = async (
       name: name.trim(),
       description: description?.trim(),
       status: status as ProjectStatus,
+      owner: ownerId,
     });
 
     res.status(201).json(project);
@@ -66,7 +86,12 @@ export const getProjects = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const projects = await Project.find().sort({ createdAt: -1 });
+    const ownerId = getAuthenticatedUserId(req, next);
+    if (!ownerId) {
+      return;
+    }
+
+    const projects = await Project.find({ owner: ownerId }).sort({ createdAt: -1 });
     res.status(200).json(projects);
   } catch (error) {
     next(error);
@@ -80,6 +105,11 @@ export const getProjectById = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    const ownerId = getAuthenticatedUserId(req, next);
+    if (!ownerId) {
+      return;
+    }
+
     const { id } = req.params;
 
     if (!mongoose.isValidObjectId(id)) {
@@ -87,7 +117,7 @@ export const getProjectById = async (
       return;
     }
 
-    const project = await Project.findById(id);
+    const project = await Project.findOne({ _id: id, owner: ownerId });
 
     if (!project) {
       next(createHttpError(404, 'Project not found'));
@@ -111,6 +141,11 @@ export const updateProject = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    const ownerId = getAuthenticatedUserId(req, next);
+    if (!ownerId) {
+      return;
+    }
+
     const { id } = req.params;
 
     if (!mongoose.isValidObjectId(id)) {
@@ -165,10 +200,14 @@ export const updateProject = async (
       return;
     }
 
-    const updatedProject = await Project.findByIdAndUpdate(id, updates, {
-      returnDocument: 'after',
-      runValidators: true,
-    });
+    const updatedProject = await Project.findOneAndUpdate(
+      { _id: id, owner: ownerId },
+      updates,
+      {
+        returnDocument: 'after',
+        runValidators: true,
+      }
+    );
 
     if (!updatedProject) {
       next(createHttpError(404, 'Project not found'));
@@ -196,6 +235,11 @@ export const deleteProject = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    const ownerId = getAuthenticatedUserId(req, next);
+    if (!ownerId) {
+      return;
+    }
+
     const { id } = req.params;
 
     if (!mongoose.isValidObjectId(id)) {
@@ -203,7 +247,10 @@ export const deleteProject = async (
       return;
     }
 
-    const deletedProject = await Project.findByIdAndDelete(id);
+    const deletedProject = await Project.findOneAndDelete({
+      _id: id,
+      owner: ownerId,
+    });
 
     if (!deletedProject) {
       next(createHttpError(404, 'Project not found'));

@@ -1,4 +1,4 @@
-import { Schema, model } from 'mongoose';
+import { Schema, model, Types } from 'mongoose';
 
 export type ProjectStatus = 'active' | 'completed' | 'archived';
 
@@ -6,6 +6,7 @@ export interface IProject {
   name: string;
   description?: string;
   status: ProjectStatus;
+  owner: Types.ObjectId;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -24,6 +25,11 @@ const projectSchema = new Schema<IProject>(
     status: {
       type: String,
       enum: ['active', 'completed', 'archived'],
+      required: true,
+    },
+    owner: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
       required: true,
     },
   },
