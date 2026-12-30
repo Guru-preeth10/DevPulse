@@ -6,8 +6,12 @@ import {
   updateProject,
   deleteProject,
 } from '../controllers/project.controller';
+import { authenticateToken } from '../middleware/auth.middleware';
 
 const router = Router();
+
+// Protect all project routes with JWT authentication
+router.use(authenticateToken);
 
 // Route: POST /api/projects
 router.post('/', createProject);
