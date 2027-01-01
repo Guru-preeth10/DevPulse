@@ -3,6 +3,39 @@ import mongoose from 'mongoose';
 import { Project, IProject, ProjectStatus } from '../models/project.model';
 
 const VALID_STATUSES: ProjectStatus[] = ['active', 'completed', 'archived'];
+const DEFAULT_PAGE = 1;
+const DEFAULT_LIMIT = 10;
+const MAX_LIMIT = 100;
+const ALLOWED_SORT_FIELDS = ['name', 'createdAt', 'updatedAt', 'status'] as const;
+const ALLOWED_SORT_ORDERS = ['asc', 'desc'] as const;
+
+type SortField = (typeof ALLOWED_SORT_FIELDS)[number];
+type SortOrder = (typeof ALLOWED_SORT_ORDERS)[number];
+
+const escapeRegex = (value: string): string => {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+};
+
+const parsePositiveInteger = (
+  value: unknown,
+  defaultValue: number,
+  fieldName: string
+): { value: number } | { error: string } => {
+  if (value === undefined) {
+    return { value: defaultValue };
+  }
+
+  if (typeof value !== 'string' || !/^\d+$/.test(value.trim())) {
+    return { error: `${fieldName} must be a positive integer` };
+  }
+
+  const parsed = Number(value.trim());
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    return { error: `${fieldName} must be a positive integer` };
+  }
+
+  return { value: parsed };
+};
 
 interface HttpError extends Error {
   statusCode: number;
@@ -91,8 +124,129 @@ export const getProjects = async (
       return;
     }
 
-    const projects = await Project.find({ owner: ownerId }).sort({ createdAt: -1 });
-    res.status(200).json(projects);
+    // 1. Validate pagination query parameters
+    const pageResult = parsePositiveInteger(req.query.page, DEFAULT_PAGE, 'page');
+    if ('error' in pageResult) {
+      next(createHttpError(400, pageResult.error));
+      return;
+    }
+
+    const limitResult = parsePositiveInteger(req.query.limit, DEFAULT_LIMIT, 'limit');
+    if ('error' in limitResult) {
+      next(createHttpError(400, limitResult.error));
+      return;
+    }
+
+    const page = pageResult.value;
+    const limit = limitResult.value;
+
+    if (limit > MAX_LIMIT) {
+      next(createHttpError(400, `limit cannot exceed ${MAX_LIMIT}`));
+      return;
+    }
+
+    // 2. Build ownership-scoped filter
+    const filter: mongoose.QueryFilter<IProject> = {
+      owner: ownerId,
+    };
+
+    // 3. Validate and apply optional status filter
+    const rawStatus = req.query.status;
+    if (rawStatus !== undefined) {
+      if (
+        typeof rawStatus !== 'string' ||
+        !VALID_STATUSES.includes(rawStatus as ProjectStatus)
+      ) {
+        next(
+          createHttpError(
+            400,
+            `Project status must be one of: ${VALID_STATUSES.join(', ')}`
+          )
+        );
+        return;
+      }
+      filter.status = rawStatus as ProjectStatus;
+    }
+
+    // 4. Validate and apply optional case-insensitive regex search
+    const rawSearch = req.query.search;
+    if (rawSearch !== undefined) {
+      if (typeof rawSearch !== 'string') {
+        next(createHttpError(400, 'search must be a string'));
+        return;
+      }
+
+      const trimmedSearch = rawSearch.trim();
+      if (trimmedSearch.length > 0) {
+        const searchRegex = new RegExp(escapeRegex(trimmedSearch), 'i');
+        filter.$or = [{ name: searchRegex }, { description: searchRegex }];
+      }
+    }
+
+    // 5. Validate and apply sorting using allowlisted fields and order
+    let sortBy: SortField = 'createdAt';
+    const rawSortBy = req.query.sortBy;
+    if (rawSortBy !== undefined) {
+      if (
+        typeof rawSortBy !== 'string' ||
+        !ALLOWED_SORT_FIELDS.includes(rawSortBy as SortField)
+      ) {
+        next(
+          createHttpError(
+            400,
+            `sortBy must be one of: ${ALLOWED_SORT_FIELDS.join(', ')}`
+          )
+        );
+        return;
+      }
+      sortBy = rawSortBy as SortField;
+    }
+
+    let order: SortOrder = 'desc';
+    const rawOrder = req.query.order;
+    if (rawOrder !== undefined) {
+      if (
+        typeof rawOrder !== 'string' ||
+        !ALLOWED_SORT_ORDERS.includes(rawOrder as SortOrder)
+      ) {
+        next(
+          createHttpError(
+            400,
+            `order must be one of: ${ALLOWED_SORT_ORDERS.join(', ')}`
+          )
+        );
+        return;
+      }
+      order = rawOrder as SortOrder;
+    }
+
+    const sortDirection: 1 | -1 = order === 'asc' ? 1 : -1;
+    const sortOptions: Partial<Record<SortField, 1 | -1>> = {
+      [sortBy]: sortDirection,
+    };
+
+    // 6. Execute paginated query and total count in parallel
+    const skip = (page - 1) * limit;
+
+    const [projects, totalProjects] = await Promise.all([
+      Project.find(filter).sort(sortOptions).skip(skip).limit(limit),
+      Project.countDocuments(filter),
+    ]);
+
+    const totalPages = totalProjects === 0 ? 0 : Math.ceil(totalProjects / limit);
+
+    res.status(200).json({
+      message: 'Projects retrieved successfully',
+      projects,
+      pagination: {
+        currentPage: page,
+        totalPages,
+        totalProjects,
+        limit,
+        hasNextPage: totalPages > 0 && page < totalPages,
+        hasPrevPage: totalPages > 0 && page > 1,
+      },
+    });
   } catch (error) {
     next(error);
   }

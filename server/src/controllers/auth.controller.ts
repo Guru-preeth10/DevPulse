@@ -168,3 +168,35 @@ export const loginUser = async (
     next(error);
   }
 };
+
+// GET /api/auth/me
+export const getCurrentUser = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const userId = req.userId;
+
+    if (!userId || !mongoose.isValidObjectId(userId)) {
+      next(createHttpError(401, 'Authentication required'));
+      return;
+    }
+
+    const user = await User.findById(userId).select(
+      '_id name email createdAt updatedAt'
+    );
+
+    if (!user) {
+      next(createHttpError(404, 'User not found'));
+      return;
+    }
+
+    res.status(200).json({
+      message: 'User profile retrieved successfully',
+      user,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
