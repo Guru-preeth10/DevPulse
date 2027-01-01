@@ -1,17 +1,22 @@
 import 'dotenv/config';
 import express, { Request, Response } from 'express';
+import helmet from 'helmet';
 import healthRoutes from './routes/health.routes';
 import { errorHandler } from './middleware/error.middleware';
 import devRoutes from './routes/dev.routes';
 import projectRoutes from './routes/project.routes';
 import authRoutes from './routes/auth.routes';
 import { connectDB } from './config/db';
+import { validateEnv } from './config/env';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Middleware to parse JSON bodies
-app.use(express.json());
+// Set standard secure HTTP response headers
+app.use(helmet());
+
+// Middleware to parse JSON bodies with size limit
+app.use(express.json({ limit: '10kb' }));
 
 // API Routes
 app.use('/api/health', healthRoutes);
@@ -28,9 +33,10 @@ app.get('/', (req: Request, res: Response) => {
 // Centralized Error Handling Middleware (must be registered last)
 app.use(errorHandler);
 
-// Connect to MongoDB before starting the server
+// Validate environment variables and connect to MongoDB before starting the server
 const startServer = async (): Promise<void> => {
   try {
+    validateEnv();
     await connectDB();
 
     app.listen(PORT, () => {
